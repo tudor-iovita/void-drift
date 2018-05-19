@@ -9,8 +9,15 @@ html, body {
   height: 100%;
   background: #07090e;
   overflow: hidden;
+  font-family: monospace;
 }
 
 canvas {
   display: block;
+}
+
+.fallback-msg {
+  color: #8fa1b3;
+  padding: 24px;
+  text-align: center;
 }
