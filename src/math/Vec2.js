@@ -37,4 +37,35 @@ export class Vec2 {
     this.y *= scalar;
     return this;
   }
+
+  magSq() {
+    return this.x * this.x + this.y * this.y;
+  }
+
+  mag() {
+    return Math.sqrt(this.x * this.x + this.y * this.y);
+  }
+
+  normalize() {
+    const m = this.mag();
+    if (m > 0) {
+      this.x /= m;
+      this.y /= m;
+    }
+    return this;
+  }
+
+  limit(max) {
+    const mSq = this.magSq();
+    if (mSq > max * max) {
+      const m = Math.sqrt(mSq);
+      this.x = (this.x / m) * max;
+      this.y = (this.y / m) * max;
+    }
+    return this;
+  }
+
+  dot(v) {
+    return this.x * v.x + this.y * v.y;
+  }
 }
