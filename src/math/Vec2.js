@@ -68,4 +68,32 @@ export class Vec2 {
   dot(v) {
     return this.x * v.x + this.y * v.y;
   }
+
+  setFromAngle(rad, len = 1) {
+    this.x = Math.cos(rad) * len;
+    this.y = Math.sin(rad) * len;
+    return this;
+  }
+
+  angle() {
+    return Math.atan2(this.y, this.x);
+  }
+
+  static fromAngle(rad, len = 1) {
+    return new Vec2(Math.cos(rad) * len, Math.sin(rad) * len);
+  }
+
+  static add(a, b, out = new Vec2()) {
+    return out.set(a.x + b.x, a.y + b.y);
+  }
+
+  static sub(a, b, out = new Vec2()) {
+    return out.set(a.x - b.x, a.y - b.y);
+  }
+
+  static distSq(a, b) {
+    const dx = a.x - b.x;
+    const dy = a.y - b.y;
+    return dx * dx + dy * dy;
+  }
 }
