@@ -13,6 +13,7 @@ export class GameLoop {
     this.rafId = null;
 
     this.tick = this.tick.bind(this);
+    this.handleVisibilityChange = this.onVisibilityChange.bind(this);
   }
 
   start() {
@@ -21,14 +22,23 @@ export class GameLoop {
     }
     this.running = true;
     this.lastTime = performance.now();
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
     this.rafId = requestAnimationFrame(this.tick);
   }
 
   stop() {
     this.running = false;
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
+    }
+  }
+
+  onVisibilityChange() {
+    if (!document.hidden && this.running) {
+      this.lastTime = performance.now();
+      this.accumulator = 0;
     }
   }
 
@@ -40,7 +50,9 @@ export class GameLoop {
     let frameTime = (now - this.lastTime) / 1000;
     this.lastTime = now;
 
-    if (frameTime > this.maxFrameTime) {
+    if (frameTime < 0) {
+      frameTime = 0;
+    } else if (frameTime > this.maxFrameTime) {
       frameTime = this.maxFrameTime;
     }
 
