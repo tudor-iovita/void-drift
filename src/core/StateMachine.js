@@ -26,6 +26,10 @@ export class StateMachine {
     return this;
   }
 
+  is(state) {
+    return this.current === state;
+  }
+
   canTransition(nextState) {
     const allowed = ALLOWED_TRANSITIONS[this.current];
     return Boolean(allowed && allowed.indexOf(nextState) !== -1);
@@ -50,5 +54,19 @@ export class StateMachine {
     }
 
     return true;
+  }
+
+  update(dt) {
+    const handler = this.handlers.get(this.current);
+    if (handler && typeof handler.update === 'function') {
+      handler.update(dt);
+    }
+  }
+
+  render(ctx, alpha) {
+    const handler = this.handlers.get(this.current);
+    if (handler && typeof handler.render === 'function') {
+      handler.render(ctx, alpha);
+    }
   }
 }
