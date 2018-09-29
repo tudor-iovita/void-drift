@@ -3,13 +3,23 @@ import { Viewport } from './core/viewport.js';
 import { GameLoop } from './core/GameLoop.js';
 import { StateMachine, GAME_STATES } from './core/StateMachine.js';
 import { Input } from './core/Input.js';
+import { SoundFX } from './audio/SoundFX.js';
 
 const canvas = document.getElementById('game');
 
 if (canvas instanceof HTMLCanvasElement) {
   const viewport = new Viewport(canvas);
   const input = new Input(canvas);
+  const sfx = new SoundFX();
   const stateMachine = new StateMachine(GAME_STATES.MENU);
+
+  const unlockAudio = () => {
+    sfx.unlock();
+    window.removeEventListener('pointerdown', unlockAudio);
+    window.removeEventListener('keydown', unlockAudio);
+  };
+  window.addEventListener('pointerdown', unlockAudio);
+  window.addEventListener('keydown', unlockAudio);
 
   stateMachine
     .register(GAME_STATES.MENU, {})
