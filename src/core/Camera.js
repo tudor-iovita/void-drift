@@ -7,6 +7,15 @@ export class Camera {
     this.target = new Vec2(0, 0);
     this.lerpSpeed = 6.5;
     this.zoom = 1;
+
+    this.trauma = 0;
+    this.traumaDecay = 1.9;
+    this.maxShakeOffset = 22;
+    this.maxShakeAngle = 0.035;
+    this.shakeOffset = new Vec2(0, 0);
+    this.shakeAngle = 0;
+
+    this.hitStopTimer = 0;
   }
 
   snapTo(x, y) {
@@ -14,11 +23,44 @@ export class Camera {
     this.target.set(x, y);
   }
 
-  follow(targetPos, dt) {
-    this.target.copy(targetPos);
-    const t = 1 - Math.exp(-this.lerpSpeed * dt);
-    this.pos.x += (this.target.x - this.pos.x) * t;
-    this.pos.y += (this.target.y - this.pos.y) * t;
+  addTrauma(amount) {
+    this.trauma = Math.min(1, Math.max(0, this.trauma + amount));
+  }
+
+  triggerHitStop(duration = 0.055) {
+    if (duration > this.hitStopTimer) {
+      this.hitStopTimer = duration;
+    }
+  }
+
+  isFrozen() {
+    return this.hitStopTimer > 0;
+  }
+
+  update(targetPos, dt) {
+    if (this.hitStopTimer > 0) {
+      this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
+    }
+
+    if (targetPos) {
+      this.target.copy(targetPos);
+      const t = 1 - Math.exp(-this.lerpSpeed * dt);
+      this.pos.x += (this.target.x - this.pos.x) * t;
+      this.pos.y += (this.target.y - this.pos.y) * t;
+    }
+
+    if (this.trauma > 0) {
+      const shake = this.trauma * this.trauma;
+      this.shakeOffset.set(
+        (Math.random() * 2 - 1) * this.maxShakeOffset * shake,
+        (Math.random() * 2 - 1) * this.maxShakeOffset * shake
+      );
+      this.shakeAngle = (Math.random() * 2 - 1) * this.maxShakeAngle * shake;
+      this.trauma = Math.max(0, this.trauma - this.traumaDecay * dt);
+    } else {
+      this.shakeOffset.set(0, 0);
+      this.shakeAngle = 0;
+    }
   }
 
   getTopLeftX() {
@@ -31,7 +73,13 @@ export class Camera {
 
   applyTransform(ctx) {
     ctx.save();
-    ctx.translate(this.viewport.width * 0.5, this.viewport.height * 0.5);
+    ctx.translate(
+      this.viewport.width * 0.5 + this.shakeOffset.x,
+      this.viewport.height * 0.5 + this.shakeOffset.y
+    );
+    if (this.shakeAngle !== 0) {
+      ctx.rotate(this.shakeAngle);
+    }
     ctx.scale(this.zoom, this.zoom);
     ctx.translate(-this.pos.x, -this.pos.y);
   }
