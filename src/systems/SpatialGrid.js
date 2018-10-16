@@ -10,30 +10,6 @@ export class SpatialGrid {
   }
 
   _hash(cx, cy) {
-    return `${cx},${cy}`;
-  }
-
-  _acquireBucket() {
-    if (this.bucketPool.length > 0) {
-      return this.bucketPool.pop();
-    }
-    return [];
-  }
-
-  clear() {
-    for (let i = 0; i  src/systems/SpatialGrid.js << 'EOF'
-export class SpatialGrid {
-  constructor(cellSize = 128) {
-    this.cellSize = cellSize;
-    this.invCellSize = 1 / cellSize;
-    this.cells = new Map();
-    this.activeBuckets = [];
-    this.bucketPool = [];
-    this.queryId = 0;
-    this.queryResults = [];
-  }
-
-  _hash(cx, cy) {
     return ((cx + 32768) << 16) | ((cy + 32768) & 0xffff);
   }
 
@@ -88,9 +64,7 @@ export class SpatialGrid {
     for (let cy = minY; cy <= maxY; cy += 1) {
       for (let cx = minX; cx <= maxX; cx += 1) {
         const bucket = this.cells.get(this._hash(cx, cy));
-        if (!bucket) {
-          continue;
-        }
+        if (!bucket) continue;
         for (let i = 0; i < bucket.length; i += 1) {
           const item = bucket[i];
           if (item._lastQueryId !== stamp) {
