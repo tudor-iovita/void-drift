@@ -1,6 +1,5 @@
 import { Vec2 } from '../math/Vec2.js';
 import { ObjectPool } from './ObjectPool.js';
-import { GAME_STATES } from './StateMachine.js';
 import { Player } from '../entities/Player.js';
 import { Asteroid } from '../entities/Asteroid.js';
 import { EnemyShip } from '../entities/EnemyShip.js';
@@ -8,21 +7,16 @@ import { Bullet } from '../entities/Bullet.js';
 import { Particle } from '../entities/Particle.js';
 import { FloatingText } from '../entities/FloatingText.js';
 import { SpatialGrid } from '../systems/SpatialGrid.js';
-import { CollisionSystem } from '../systems/CollisionSystem.js';
-import { HUD } from '../systems/HUD.js';
 
 export class GameWorld {
-  constructor(viewport, input, camera, sfx, stateMachine, highScores) {
+  constructor(viewport, input, camera, sfx) {
     this.viewport = viewport;
     this.input = input;
     this.camera = camera;
     this.sfx = sfx;
-    this.stateMachine = stateMachine;
-    this.highScores = highScores;
 
     this.grid = new SpatialGrid(128);
-    this.collisions = new CollisionSystem(this.grid);
-    this.hud = new HUD();
+    this.candidates = [];
 
     this.bulletPool = new ObjectPool(() => new Bullet(), 160);
     this.particlePool = new ObjectPool(() => new Particle(), 240);
@@ -32,12 +26,12 @@ export class GameWorld {
     this.asteroids = [];
     this.enemies = [];
     this.crystals = [];
-    this.stars = this._createStars(140);
+    this.stars = this._createStars(120);
 
     this.score = 0;
+    this.bestScore = Number(localStorage.getItem('voiddrift_best') || 0);
     this.ore = 0;
     this.wave = 1;
-    this.isNewBest = false;
     this.weaponDamage = 14;
     this._leadVel = new Vec2();
   }
@@ -68,7 +62,6 @@ export class GameWorld {
     this.score = 0;
     this.ore = 0;
     this.wave = 1;
-    this.isNewBest = false;
     this.weaponDamage = 14;
     this.spawnWave(this.wave);
   }
@@ -128,8 +121,7 @@ export class GameWorld {
   }
 
   fireEnemyWeapon(enemy) {
-    if (!this.player) return;
-    if (!enemy.computeLeadShot(this.player, this._leadVel)) return;
+    if (!this.player || !enemy.computeLeadShot(this.player, this._leadVel)) return;
     const b = this.bulletPool.acquire();
     b.reset(enemy.pos.x, enemy.pos.y, this._leadVel.x, this._leadVel.y, 1.35, 10, 'enemy');
     this.sfx.playLaser(true);
@@ -159,13 +151,6 @@ export class GameWorld {
     }
   }
 
-  collectCrystal(crystal) {
-    this.ore += crystal.value;
-    this.score += crystal.value * 2;
-    this.sfx.playPickup();
-    this.spawnText(crystal.pos.x, crystal.pos.y, '+' + crystal.value + ' ORE', '#55efc4');
-  }
-
   damagePlayer(amount) {
     if (!this.player || this.player.hull <= 0) return;
     this.player.takeDamage(amount);
@@ -176,8 +161,10 @@ export class GameWorld {
       this.sfx.playExplosion(1.5);
       this.camera.triggerHitStop(0.08);
       this.spawnExplosion(this.player.pos.x, this.player.pos.y, '#7ef9ff', 28, 1.3);
-      this.isNewBest = this.highScores.record(this.score, this.wave);
-      this.stateMachine.transition(GAME_STATES.GAME_OVER);
+      if (this.score > this.bestScore) {
+        this.bestScore = Math.floor(this.score);
+        localStorage.setItem('voiddrift_best', String(this.bestScore));
+      }
     }
   }
 
@@ -197,16 +184,72 @@ export class GameWorld {
     }
   }
 
-  updatePlaying(dt) {
-    if (this.input.wasPressed('Escape') || this.input.wasPressed('KeyP')) {
-      this.sfx.setThrusterActive(false);
-      this.stateMachine.transition(GAME_STATES.PAUSED);
-      return;
+  _overlaps(a, b) {
+    const r = a.radius + b.radius;
+    return Vec2.distSq(a.pos, b.pos) <= r * r;
+  }
+
+  resolveCollisions() {
+    this.grid.clear();
+    for (let i = 0; i < this.asteroids.length; i += 1) {
+      if (this.asteroids[i].hp > 0) this.grid.insert(this.asteroids[i]);
+    }
+    for (let i = 0; i < this.enemies.length; i += 1) {
+      if (this.enemies[i].hp > 0) this.grid.insert(this.enemies[i]);
     }
 
+    this.bulletPool.forEachActive((b) => {
+      if (b.owner === 'enemy' && this.player && this.player.hull > 0 && this._overlaps(b, this.player)) {
+        this.bulletPool.release(b);
+        this.damagePlayer(b.damage);
+        return;
+      }
+
+      this.grid.queryRadius(b.pos.x, b.pos.y, b.radius + 48, this.candidates);
+      for (let i = 0; i < this.candidates.length; i += 1) {
+        const target = this.candidates[i];
+        if (target.hp <= 0 || (b.owner === 'enemy' && target.score === 150)) continue;
+        if (this._overlaps(b, target)) {
+          this.bulletPool.release(b);
+          this.hitTarget(target, b.damage, b.vel);
+          break;
+        }
+      }
+    });
+
+    if (!this.player || this.player.hull <= 0) return;
+
+    for (let i = this.crystals.length - 1; i >= 0; i -= 1) {
+      const c = this.crystals[i];
+      if (this._overlaps(this.player, c)) {
+        this.ore += c.value;
+        this.score += c.value * 2;
+        this.sfx.playPickup();
+        this.spawnText(c.pos.x, c.pos.y, '+' + c.value + ' ORE', '#55efc4');
+        this.crystals.splice(i, 1);
+      }
+    }
+
+    this.grid.queryRadius(this.player.pos.x, this.player.pos.y, this.player.radius + 48, this.candidates);
+    for (let i = 0; i < this.candidates.length; i += 1) {
+      const hazard = this.candidates[i];
+      if (hazard.hp > 0 && this._overlaps(this.player, hazard)) {
+        const dx = this.player.pos.x - hazard.pos.x;
+        const dy = this.player.pos.y - hazard.pos.y;
+        const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+        this.player.vel.x += (dx / dist) * 180;
+        this.player.vel.y += (dy / dist) * 180;
+        this.damagePlayer(18);
+        this.hitTarget(hazard, 25, this.player.vel);
+        break;
+      }
+    }
+  }
+
+  update(dt) {
     if (this.camera.isFrozen()) {
       this.camera.update(this.player.pos, dt);
-      return;
+      return 'PLAYING';
     }
 
     this.player.update(this.input, dt);
@@ -256,72 +299,77 @@ export class GameWorld {
       if (t.life <= 0) this.textPool.release(t);
     });
 
-    this.collisions.resolve(this);
+    this.resolveCollisions();
     this.camera.update(this.player.pos, dt);
 
-    if (this.asteroids.length === 0 && this.enemies.length === 0) {
-      this.sfx.setThrusterActive(false);
-      this.stateMachine.transition(GAME_STATES.UPGRADE_SHOP);
-    }
-  }
-
-  renderStarfield(ctx) {
-    const camX = this.camera.pos.x;
-    const camY = this.camera.pos.y;
-    const w = this.viewport.width;
-    const h = this.viewport.height;
-    ctx.fillStyle = '#576574';
-    for (let i = 0; i < this.stars.length; i += 1) {
-      const s = this.stars[i];
-      const sx = (((s.x - camX * s.depth) % w) + w) % w;
-      const sy = (((s.y - camY * s.depth) % h) + h) % h;
-      ctx.fillRect(sx, sy, s.size, s.size);
-    }
-  }
-
-  renderWorld(ctx) {
-    this.renderStarfield(ctx);
-    this.camera.applyTransform(ctx);
-
-    for (let i = 0; i < this.crystals.length; i += 1) this.crystals[i].render(ctx);
-    for (let i = 0; i < this.asteroids.length; i += 1) this.asteroids[i].render(ctx);
-    for (let i = 0; i < this.enemies.length; i += 1) this.enemies[i].render(ctx);
-
-    this.bulletPool.forEachActive((b) => {
-      ctx.beginPath();
-      ctx.arc(b.pos.x, b.pos.y, b.radius, 0, Math.PI * 2);
-      ctx.fillStyle = b.owner === 'enemy' ? '#ff7675' : '#7ef9ff';
-      ctx.fill();
-    });
-
-    this.particlePool.forEachActive((p) => {
-      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
-      ctx.fillStyle = p.color;
-      ctx.fillRect(p.pos.x - p.size * 0.5, p.pos.y - p.size * 0.5, p.size, p.size);
-    });
-    ctx.globalAlpha = 1;
-
-    if (this.player && this.player.hull > 0) this.player.render(ctx);
-
-    ctx.font = '12px monospace';
-    ctx.textAlign = 'center';
-    this.textPool.forEachActive((t) => {
-      ctx.globalAlpha = Math.max(0, t.life / t.maxLife);
-      ctx.fillStyle = t.color;
-      ctx.fillText(t.text, t.pos.x, t.pos.y);
-    });
-    ctx.globalAlpha = 1;
-
-    this.camera.restoreTransform(ctx);
-    this.hud.render(ctx, this.viewport, {
-      player: this.player,
-      score: this.score,
-      bestScore: this.highScores.getBest(),
-      wave: this.wave,
-      ore: this.ore,
-      asteroids: this.asteroids,
-      enemies: this.enemies,
-      crystals: this.crystals
-    });
-  }
+    if (this.player.hull <= 0) return 'GAME_OVER';
+if (this.asteroids.length === 0 && this.enemies.length === 0) {
+this.sfx.setThrusterActive(false);
+return 'SHOP';
+}
+return 'PLAYING';
+}
+renderStarfield(ctx) {
+const camX = this.camera.pos.x;
+const camY = this.camera.pos.y;
+const w = this.viewport.width;
+const h = this.viewport.height;
+ctx.fillStyle = '#576574';
+for (let i = 0; i < this.stars.length; i += 1) {
+const s = this.stars[i];
+const sx = (((s.x - camX * s.depth) % w) + w) % w;
+const sy = (((s.y - camY * s.depth) % h) + h) % h;
+ctx.fillRect(sx, sy, s.size, s.size);
+}
+}
+_drawBar(ctx, x, y, w, h, ratio, color) {
+ctx.strokeStyle = '#4b6584';
+ctx.strokeRect(x, y, w, h);
+ctx.fillStyle = color;
+ctx.fillRect(x + 2, y + 2, (w - 4) * Math.max(0, Math.min(1, ratio)), h - 4);
+}
+render(ctx) {
+this.renderStarfield(ctx);
+this.camera.applyTransform(ctx);
+for (let i = 0; i < this.crystals.length; i += 1) this.crystals[i].render(ctx);
+for (let i = 0; i < this.asteroids.length; i += 1) this.asteroids[i].render(ctx);
+for (let i = 0; i < this.enemies.length; i += 1) this.enemies[i].render(ctx);
+this.bulletPool.forEachActive((b) => {
+ctx.beginPath();
+ctx.arc(b.pos.x, b.pos.y, b.radius, 0, Math.PI * 2);
+ctx.fillStyle = b.owner === 'enemy' ? '#ff7675' : '#7ef9ff';
+ctx.fill();
+});
+this.particlePool.forEachActive((p) => {
+ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+ctx.fillStyle = p.color;
+ctx.fillRect(p.pos.x - p.size * 0.5, p.pos.y - p.size * 0.5, p.size, p.size);
+});
+ctx.globalAlpha = 1;
+if (this.player && this.player.hull > 0) this.player.render(ctx);
+ctx.font = '12px monospace';
+ctx.textAlign = 'center';
+this.textPool.forEachActive((t) => {
+ctx.globalAlpha = Math.max(0, t.life / t.maxLife);
+ctx.fillStyle = t.color;
+ctx.fillText(t.text, t.pos.x, t.pos.y);
+});
+ctx.globalAlpha = 1;
+this.camera.restoreTransform(ctx);
+if (!this.player) return;
+ctx.font = '13px monospace';
+ctx.textAlign = 'left';
+ctx.fillStyle = '#a5b1c2';
+ctx.fillText('HULL', 20, 30);
+this._drawBar(ctx, 78, 19, 145, 12, this.player.hull / this.player.maxHull, '#20bf6b');
+ctx.fillText('SHIELD', 20, 48);
+this._drawBar(ctx, 78, 37, 145, 12, this.player.shield / this.player.maxShield, '#45aaf2');
+ctx.fillText('HEAT', 20, 66);
+this._drawBar(ctx, 78, 55, 145, 12, this.player.heat / 100, this.player.overheated ? '#eb3b5a' : '#fed330');
+ctx.textAlign = 'right';
+ctx.fillStyle = '#d1d8e0';
+ctx.fillText(SCORE ${Math.floor(this.score)}   BEST ${Math.max(Math.floor(this.score), this.bestScore)}, this.viewport.width - 20, 30);
+ctx.fillStyle = '#7ef9ff';
+ctx.fillText(WAVE ${this.wave}   ORE ${this.ore}, this.viewport.width - 20, 48);
+}
 }
