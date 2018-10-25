@@ -101,89 +101,6 @@ export class GameWorld {
     t.reset(x, y, label, color, 0.85);
   }
 
-  firePlayerWeapon() {
-    if (!this.player || !this.player.canFire()) return;
-    this.player.registerShot();
-    const speed = 680;
-    const vx = Math.cos(this.player.angle) * speed + this.player.vel.x * 0.25;
-    const vy = Math.sin(this.player.angle) * speed + this.player.vel.y * 0.25;
-    const b = this.bulletPool.acquire();
-    b.reset(
-      this.player.pos.x + Math.cos(this.player.angle) * 18,
-      this.player.pos.y + Math.sin(this.player.angle) * 18,
-      vx,
-      vy,
-      1.1,
-      this.weaponDamage,
-      'player'
-    );
-    this.sfx.playLaser(false);
-  }
-
-  fireEnemyWeapon(enemy) {
-    if (!this.player || !enemy.computeLeadShot(this.player, this._leadVel)) return;
-    const b = this.bulletPool.acquire();
-    b.reset(enemy.pos.x, enemy.pos.y, this._leadVel.x, this._leadVel.y, 1.35, 10, 'enemy');
-    this.sfx.playLaser(true);
-  }
-
-  hitTarget(target, damage, impactVel) {
-    const destroyed = target.takeDamage(damage);
-    this.spawnExplosion(target.pos.x, target.pos.y, '#ffeaa7', 5, 0.6);
-    if (!destroyed) return;
-
-    this.score += target.score || 25;
-    this.spawnText(target.pos.x, target.pos.y, '+' + (target.score || 25), '#7ef9ff');
-
-    if (typeof target.fracture === 'function') {
-      const res = target.fracture(impactVel);
-      for (let i = 0; i < res.children.length; i += 1) this.asteroids.push(res.children[i]);
-      for (let i = 0; i < res.drops.length; i += 1) this.crystals.push(res.drops[i]);
-      const big = target.tier === 'large';
-      this.sfx.playExplosion(big ? 1.2 : 0.7);
-      this.camera.addTrauma(big ? 0.42 : 0.22);
-      if (big) this.camera.triggerHitStop(0.04);
-      this.spawnExplosion(target.pos.x, target.pos.y, '#dfe6e9', big ? 18 : 10, 1);
-    } else {
-      this.sfx.playExplosion(0.95);
-      this.camera.addTrauma(0.35);
-      this.spawnExplosion(target.pos.x, target.pos.y, '#ff7675', 16, 1.1);
-    }
-  }
-
-  damagePlayer(amount) {
-    if (!this.player || this.player.hull <= 0) return;
-    this.player.takeDamage(amount);
-    this.camera.addTrauma(0.45);
-    this.sfx.playExplosion(0.8);
-    if (this.player.hull <= 0) {
-      this.sfx.setThrusterActive(false);
-      this.sfx.playExplosion(1.5);
-      this.camera.triggerHitStop(0.08);
-      this.spawnExplosion(this.player.pos.x, this.player.pos.y, '#7ef9ff', 28, 1.3);
-      if (this.score > this.bestScore) {
-        this.bestScore = Math.floor(this.score);
-        localStorage.setItem('voiddrift_best', String(this.bestScore));
-      }
-    }
-  }
-
-  applyUpgrade(choice) {
-    if (!this.player || this.ore < 30) return;
-    if (choice === 1) {
-      this.ore -= 30;
-      this.weaponDamage += 5;
-      this.player.coolRate += 6;
-    } else if (choice === 2) {
-      this.ore -= 30;
-      this.player.maxShield += 20;
-      this.player.shield = this.player.maxShield;
-    } else if (choice === 3) {
-      this.ore -= 30;
-      this.player.hull = Math.min(this.player.maxHull, this.player.hull + 40);
-    }
-  }
-
   _overlaps(a, b) {
     const r = a.radius + b.radius;
     return Vec2.distSq(a.pos, b.pos) <= r * r;
@@ -303,73 +220,84 @@ export class GameWorld {
     this.camera.update(this.player.pos, dt);
 
     if (this.player.hull <= 0) return 'GAME_OVER';
-if (this.asteroids.length === 0 && this.enemies.length === 0) {
-this.sfx.setThrusterActive(false);
-return 'SHOP';
-}
-return 'PLAYING';
-}
-renderStarfield(ctx) {
-const camX = this.camera.pos.x;
-const camY = this.camera.pos.y;
-const w = this.viewport.width;
-const h = this.viewport.height;
-ctx.fillStyle = '#576574';
-for (let i = 0; i < this.stars.length; i += 1) {
-const s = this.stars[i];
-const sx = (((s.x - camX * s.depth) % w) + w) % w;
-const sy = (((s.y - camY * s.depth) % h) + h) % h;
-ctx.fillRect(sx, sy, s.size, s.size);
-}
-}
-_drawBar(ctx, x, y, w, h, ratio, color) {
-ctx.strokeStyle = '#4b6584';
-ctx.strokeRect(x, y, w, h);
-ctx.fillStyle = color;
-ctx.fillRect(x + 2, y + 2, (w - 4) * Math.max(0, Math.min(1, ratio)), h - 4);
-}
-render(ctx) {
-this.renderStarfield(ctx);
-this.camera.applyTransform(ctx);
-for (let i = 0; i < this.crystals.length; i += 1) this.crystals[i].render(ctx);
-for (let i = 0; i < this.asteroids.length; i += 1) this.asteroids[i].render(ctx);
-for (let i = 0; i < this.enemies.length; i += 1) this.enemies[i].render(ctx);
-this.bulletPool.forEachActive((b) => {
-ctx.beginPath();
-ctx.arc(b.pos.x, b.pos.y, b.radius, 0, Math.PI * 2);
-ctx.fillStyle = b.owner === 'enemy' ? '#ff7675' : '#7ef9ff';
-ctx.fill();
-});
-this.particlePool.forEachActive((p) => {
-ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
-ctx.fillStyle = p.color;
-ctx.fillRect(p.pos.x - p.size * 0.5, p.pos.y - p.size * 0.5, p.size, p.size);
-});
-ctx.globalAlpha = 1;
-if (this.player && this.player.hull > 0) this.player.render(ctx);
-ctx.font = '12px monospace';
-ctx.textAlign = 'center';
-this.textPool.forEachActive((t) => {
-ctx.globalAlpha = Math.max(0, t.life / t.maxLife);
-ctx.fillStyle = t.color;
-ctx.fillText(t.text, t.pos.x, t.pos.y);
-});
-ctx.globalAlpha = 1;
-this.camera.restoreTransform(ctx);
-if (!this.player) return;
-ctx.font = '13px monospace';
-ctx.textAlign = 'left';
-ctx.fillStyle = '#a5b1c2';
-ctx.fillText('HULL', 20, 30);
-this._drawBar(ctx, 78, 19, 145, 12, this.player.hull / this.player.maxHull, '#20bf6b');
-ctx.fillText('SHIELD', 20, 48);
-this._drawBar(ctx, 78, 37, 145, 12, this.player.shield / this.player.maxShield, '#45aaf2');
-ctx.fillText('HEAT', 20, 66);
-this._drawBar(ctx, 78, 55, 145, 12, this.player.heat / 100, this.player.overheated ? '#eb3b5a' : '#fed330');
-ctx.textAlign = 'right';
-ctx.fillStyle = '#d1d8e0';
-ctx.fillText(SCORE ${Math.floor(this.score)}   BEST ${Math.max(Math.floor(this.score), this.bestScore)}, this.viewport.width - 20, 30);
-ctx.fillStyle = '#7ef9ff';
-ctx.fillText(WAVE ${this.wave}   ORE ${this.ore}, this.viewport.width - 20, 48);
-}
+    if (this.asteroids.length === 0 && this.enemies.length === 0) {
+      this.sfx.setThrusterActive(false);
+      return 'SHOP';
+    }
+    return 'PLAYING';
+  }
+
+  renderStarfield(ctx) {
+    const camX = this.camera.pos.x;
+    const camY = this.camera.pos.y;
+    const w = this.viewport.width;
+    const h = this.viewport.height;
+    ctx.fillStyle = '#576574';
+    for (let i = 0; i < this.stars.length; i += 1) {
+      const s = this.stars[i];
+      const sx = (((s.x - camX * s.depth) % w) + w) % w;
+      const sy = (((s.y - camY * s.depth) % h) + h) % h;
+      ctx.fillRect(sx, sy, s.size, s.size);
+    }
+  }
+
+  _drawBar(ctx, x, y, w, h, ratio, color) {
+    ctx.strokeStyle = '#4b6584';
+    ctx.strokeRect(x, y, w, h);
+    ctx.fillStyle = color;
+    ctx.fillRect(x + 2, y + 2, (w - 4) * Math.max(0, Math.min(1, ratio)), h - 4);
+  }
+
+  render(ctx) {
+    this.renderStarfield(ctx);
+    this.camera.applyTransform(ctx);
+
+    for (let i = 0; i < this.crystals.length; i += 1) this.crystals[i].render(ctx);
+    for (let i = 0; i < this.asteroids.length; i += 1) this.asteroids[i].render(ctx);
+    for (let i = 0; i < this.enemies.length; i += 1) this.enemies[i].render(ctx);
+
+    this.bulletPool.forEachActive((b) => {
+      ctx.beginPath();
+      ctx.arc(b.pos.x, b.pos.y, b.radius, 0, Math.PI * 2);
+      ctx.fillStyle = b.owner === 'enemy' ? '#ff7675' : '#7ef9ff';
+      ctx.fill();
+    });
+
+    this.particlePool.forEachActive((p) => {
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.pos.x - p.size * 0.5, p.pos.y - p.size * 0.5, p.size, p.size);
+    });
+    ctx.globalAlpha = 1;
+
+    if (this.player && this.player.hull > 0) this.player.render(ctx);
+
+    ctx.font = '12px monospace';
+    ctx.textAlign = 'center';
+    this.textPool.forEachActive((t) => {
+      ctx.globalAlpha = Math.max(0, t.life / t.maxLife);
+      ctx.fillStyle = t.color;
+      ctx.fillText(t.text, t.pos.x, t.pos.y);
+    });
+    ctx.globalAlpha = 1;
+
+    this.camera.restoreTransform(ctx);
+
+    if (!this.player) return;
+    ctx.font = '13px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#a5b1c2';
+    ctx.fillText('HULL', 20, 30);
+    this._drawBar(ctx, 78, 19, 145, 12, this.player.hull / this.player.maxHull, '#20bf6b');
+    ctx.fillText('SHIELD', 20, 48);
+    this._drawBar(ctx, 78, 37, 145, 12, this.player.shield / this.player.maxShield, '#45aaf2');
+    ctx.fillText('HEAT', 20, 66);
+    this._drawBar(ctx, 78, 55, 145, 12, this.player.heat / 100, this.player.overheated ? '#eb3b5a' : '#fed330');
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#d1d8e0';
+    ctx.fillText(`SCORE ${Math.floor(this.score)}   BEST ${Math.max(Math.floor(this.score), this.bestScore)}`, this.viewport.width - 20, 30);
+    ctx.fillStyle = '#7ef9ff';
+    ctx.fillText(`WAVE ${this.wave}   ORE ${this.ore}`, this.viewport.width - 20, 48);
+  }
 }
