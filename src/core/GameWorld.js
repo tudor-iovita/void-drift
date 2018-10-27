@@ -101,6 +101,71 @@ export class GameWorld {
     t.reset(x, y, label, color, 0.85);
   }
 
+
+  firePlayerWeapon() {
+    if (!this.player || !this.player.canFire()) return;
+    this.player.registerShot();
+    const speed = 680;
+    const vx = Math.cos(this.player.angle) * speed + this.player.vel.x * 0.25;
+    const vy = Math.sin(this.player.angle) * speed + this.player.vel.y * 0.25;
+    const b = this.bulletPool.acquire();
+    b.reset(this.player.pos.x + Math.cos(this.player.angle) * 18, this.player.pos.y + Math.sin(this.player.angle) * 18, vx, vy, 1.1, this.weaponDamage, "player");
+    this.sfx.playLaser(false);
+  }
+
+  fireEnemyWeapon(enemy) {
+    if (!this.player || !enemy.computeLeadShot(this.player, this._leadVel)) return;
+    const b = this.bulletPool.acquire();
+    b.reset(enemy.pos.x, enemy.pos.y, this._leadVel.x, this._leadVel.y, 1.35, 10, "enemy");
+    this.sfx.playLaser(true);
+  }
+
+  hitTarget(target, damage, impactVel) {
+    const destroyed = target.takeDamage(damage);
+    this.spawnExplosion(target.pos.x, target.pos.y, "#ffeaa7", 5, 0.6);
+    if (!destroyed) return;
+    this.score += target.score || 25;
+    this.spawnText(target.pos.x, target.pos.y, "+" + (target.score || 25), "#7ef9ff");
+    if (typeof target.fracture === "function") {
+      const res = target.fracture(impactVel);
+      for (let i = 0; i < res.children.length; i += 1) this.asteroids.push(res.children[i]);
+      for (let i = 0; i < res.drops.length; i += 1) this.crystals.push(res.drops[i]);
+      const big = target.tier === "large";
+      this.sfx.playExplosion(big ? 1.2 : 0.7);
+      this.camera.addTrauma(big ? 0.42 : 0.22);
+      if (big) this.camera.triggerHitStop(0.04);
+      this.spawnExplosion(target.pos.x, target.pos.y, "#dfe6e9", big ? 18 : 10, 1);
+    } else {
+      this.sfx.playExplosion(0.95);
+      this.camera.addTrauma(0.35);
+      this.spawnExplosion(target.pos.x, target.pos.y, "#ff7675", 16, 1.1);
+    }
+  }
+
+  damagePlayer(amount) {
+    if (!this.player || this.player.hull <= 0) return;
+    this.player.takeDamage(amount);
+    this.camera.addTrauma(0.45);
+    this.sfx.playExplosion(0.8);
+    if (this.player.hull <= 0) {
+      this.sfx.setThrusterActive(false);
+      this.sfx.playExplosion(1.5);
+      this.camera.triggerHitStop(0.08);
+      this.spawnExplosion(this.player.pos.x, this.player.pos.y, "#7ef9ff", 28, 1.3);
+      if (this.score > this.bestScore) {
+        this.bestScore = Math.floor(this.score);
+        localStorage.setItem("voiddrift_best", String(this.bestScore));
+      }
+    }
+  }
+
+  applyUpgrade(choice) {
+    if (!this.player || this.ore < 30) return;
+    if (choice === 1) { this.ore -= 30; this.weaponDamage += 5; this.player.coolRate += 6; }
+    else if (choice === 2) { this.ore -= 30; this.player.maxShield += 20; this.player.shield = this.player.maxShield; }
+    else if (choice === 3) { this.ore -= 30; this.player.hull = Math.min(this.player.maxHull, this.player.hull + 40); }
+  }
+
   _overlaps(a, b) {
     const r = a.radius + b.radius;
     return Vec2.distSq(a.pos, b.pos) <= r * r;
