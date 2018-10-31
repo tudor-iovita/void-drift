@@ -1,5 +1,3 @@
-import { CONFIG } from './core/config.js';
-import { Viewport } from './core/viewport.js';
 import { Input } from './core/Input.js';
 import { SoundFX } from './audio/SoundFX.js';
 import { Camera } from './core/Camera.js';
@@ -8,7 +6,22 @@ import { GameWorld } from './core/GameWorld.js';
 const canvas = document.getElementById('game');
 
 if (canvas instanceof HTMLCanvasElement) {
-  const viewport = new Viewport(canvas);
+  const ctx = canvas.getContext('2d');
+  const viewport = { canvas, ctx, width: 0, height: 0 };
+
+  const resize = () => {
+    const dpr = window.devicePixelRatio || 1;
+    viewport.width = window.innerWidth;
+    viewport.height = window.innerHeight;
+    canvas.width = Math.floor(viewport.width * dpr);
+    canvas.height = Math.floor(viewport.height * dpr);
+    canvas.style.width = `${viewport.width}px`;
+    canvas.style.height = `${viewport.height}px`;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  };
+  window.addEventListener('resize', resize);
+  resize();
+
   const input = new Input(canvas);
   const sfx = new SoundFX();
   const camera = new Camera(viewport);
@@ -17,6 +30,7 @@ if (canvas instanceof HTMLCanvasElement) {
   let state = 'MENU';
   let accumulator = 0;
   let lastTime = performance.now();
+  const STEP = 1 / 60;
 
   const unlockAudio = () => {
     sfx.unlock();
@@ -26,7 +40,7 @@ if (canvas instanceof HTMLCanvasElement) {
   window.addEventListener('pointerdown', unlockAudio);
   window.addEventListener('keydown', unlockAudio);
 
-  const drawOverlay = (ctx, title, lines) => {
+  const drawOverlay = (title, lines) => {
     const cx = viewport.width * 0.5;
     const cy = viewport.height * 0.5;
     ctx.save();
@@ -77,21 +91,21 @@ if (canvas instanceof HTMLCanvasElement) {
   };
 
   const frame = (now) => {
-    const dt = Math.min(CONFIG.MAX_FRAME_TIME, Math.max(0, (now - lastTime) / 1000));
+    const dt = Math.min(0.25, Math.max(0, (now - lastTime) / 1000));
     lastTime = now;
     accumulator += dt;
 
-    while (accumulator >= CONFIG.FIXED_DT) {
-      step(CONFIG.FIXED_DT);
-      accumulator -= CONFIG.FIXED_DT;
+    while (accumulator >= STEP) {
+      step(STEP);
+      accumulator -= STEP;
     }
 
-    viewport.clear(CONFIG.BG_COLOR);
-    const ctx = viewport.ctx;
+    ctx.fillStyle = '#07090e';
+    ctx.fillRect(0, 0, viewport.width, viewport.height);
 
     if (state === 'MENU') {
       world.renderStarfield(ctx);
-      drawOverlay(ctx, 'VOID DRIFT', [
+      drawOverlay('VOID DRIFT', [
         'WASD / ARROWS: Thrust & Rotate   |   E / SHIFT: Dash',
         'SPACE / CLICK: Fire Lasers       |   P / ESC: Pause',
         `BEST SCORE: ${world.bestScore}`,
@@ -101,9 +115,9 @@ if (canvas instanceof HTMLCanvasElement) {
     } else {
       world.render(ctx);
       if (state === 'PAUSED') {
-        drawOverlay(ctx, 'PAUSED', ['P / ESC: Resume', 'Q: Quit to Menu']);
+        drawOverlay('PAUSED', ['P / ESC: Resume', 'Q: Quit to Menu']);
       } else if (state === 'SHOP') {
-        drawOverlay(ctx, `WAVE ${world.wave} CLEARED`, [
+        drawOverlay(`WAVE ${world.wave} CLEARED`, [
           `AVAILABLE ORE: ${world.ore}`,
           '[1] Laser Damage +5 & Cooling (30 ORE)',
           '[2] Max Shield +20 & Recharge (30 ORE)',
@@ -112,7 +126,7 @@ if (canvas instanceof HTMLCanvasElement) {
           'PRESS ENTER FOR NEXT WAVE'
         ]);
       } else if (state === 'GAME_OVER') {
-        drawOverlay(ctx, 'SHIP DESTROYED', [
+        drawOverlay('SHIP DESTROYED', [
           `FINAL SCORE: ${Math.floor(world.score)}   |   WAVE: ${world.wave}`,
           `BEST SCORE: ${world.bestScore}`,
           '',
