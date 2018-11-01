@@ -69,15 +69,6 @@ if (canvas instanceof HTMLCanvasElement) {
     } else if (state === 'PAUSED') {
       if (input.wasPressed('Escape') || input.wasPressed('KeyP')) state = 'PLAYING';
       else if (input.wasPressed('KeyQ')) state = 'MENU';
-    } else if (state === 'SHOP') {
-      if (input.wasPressed('Digit1')) world.applyUpgrade(1);
-      if (input.wasPressed('Digit2')) world.applyUpgrade(2);
-      if (input.wasPressed('Digit3')) world.applyUpgrade(3);
-      if (input.wasPressed('Enter') || input.wasPressed('Space')) {
-        world.wave += 1;
-        world.spawnWave(world.wave);
-        state = 'PLAYING';
-      }
     } else if (state === 'PLAYING') {
       if (input.wasPressed('Escape') || input.wasPressed('KeyP')) {
         sfx.setThrusterActive(false);
@@ -116,15 +107,6 @@ if (canvas instanceof HTMLCanvasElement) {
       world.render(ctx);
       if (state === 'PAUSED') {
         drawOverlay('PAUSED', ['P / ESC: Resume', 'Q: Quit to Menu']);
-      } else if (state === 'SHOP') {
-        drawOverlay(`WAVE ${world.wave} CLEARED`, [
-          `AVAILABLE ORE: ${world.ore}`,
-          '[1] Laser Damage +5 & Cooling (30 ORE)',
-          '[2] Max Shield +20 & Recharge (30 ORE)',
-          '[3] Repair Hull +40           (30 ORE)',
-          '',
-          'PRESS ENTER FOR NEXT WAVE'
-        ]);
       } else if (state === 'GAME_OVER') {
         drawOverlay('SHIP DESTROYED', [
           `FINAL SCORE: ${Math.floor(world.score)}   |   WAVE: ${world.wave}`,

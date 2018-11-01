@@ -1,6 +1,6 @@
 # VoidDrift
 
-A 60 FPS 2D vector space combat and asteroid-mining arcade game built in vanilla ES2017 JavaScript and HTML5 `<canvas>`, with zero dependencies or build tools.
+A 2D vector space combat and asteroid-mining arcade game built in JavaScript and HTML5 `<canvas>`
 
 ## Running Locally
 
@@ -17,5 +17,4 @@ Then open `http://localhost:8080` in your browser.
 - **WASD / Arrow Keys:** Thrust & rotate
 - **Shift / E:** Impulse dash
 - **Space / Left Click:** Fire lasers
-- **1 / 2 / 3:** Buy upgrades between waves
 - **P / Esc:** Pause

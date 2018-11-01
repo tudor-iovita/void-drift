@@ -159,12 +159,6 @@ export class GameWorld {
     }
   }
 
-  applyUpgrade(choice) {
-    if (!this.player || this.ore < 30) return;
-    if (choice === 1) { this.ore -= 30; this.weaponDamage += 5; this.player.coolRate += 6; }
-    else if (choice === 2) { this.ore -= 30; this.player.maxShield += 20; this.player.shield = this.player.maxShield; }
-    else if (choice === 3) { this.ore -= 30; this.player.hull = Math.min(this.player.maxHull, this.player.hull + 40); }
-  }
 
   _overlaps(a, b) {
     const r = a.radius + b.radius;
@@ -286,8 +280,8 @@ export class GameWorld {
 
     if (this.player.hull <= 0) return 'GAME_OVER';
     if (this.asteroids.length === 0 && this.enemies.length === 0) {
-      this.sfx.setThrusterActive(false);
-      return 'SHOP';
+      this.wave += 1;
+      this.spawnWave(this.wave);
     }
     return 'PLAYING';
   }
